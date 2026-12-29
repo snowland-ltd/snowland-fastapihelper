@@ -2,10 +2,10 @@
 
 A FastAPI development helper library providing out-of-the-box **unified response
 format, pagination dependency, business exceptions & exception handlers, app
-factory**, plus **SQLAlchemy 2.0 model base classes / mixins** and a **generic
-async CRUD helper**.
+factory**, **SQLAlchemy 2.0 model base classes / mixins** with a **generic async
+CRUD helper**, and a **snowland-http-based search engine indexing (SEO) module**.
 
-> Version: v0.2.0
+> Version: v0.3.0
 
 ## Features
 
@@ -29,13 +29,17 @@ async CRUD helper**.
 - **Captcha**: ORM-agnostic verification-code service with a built-in memory cache
   or optional Redis cache; distinguishes **expiry** and **retention** windows so
   "expired" can be told apart from "never generated".
+- **SEO (search engine indexing)**: pluggable URL-submission abstraction with
+  built-in Google Indexing API / Baidu / Sogou providers on top of `snowland-http`
+  (multiple backends, optional rate limiting); can collect links from a single
+  `APIRouter` or a list of routers, so you opt routers in to SEO by granularity.
 
 ## Install
 
 ```bash
 pip install snowland-fastapihelper
-# Core features (unified response / exceptions / app factory) only need
-# fastapi / starlette / astartool.
+# Core features (unified response / exceptions / app factory / SEO) need
+# fastapi / starlette / astartool / snowland-http.
 ```
 
 SQLAlchemy is an **optional dependency**, required only when using
@@ -172,6 +176,38 @@ status = await service.verify(principal, code)    # SUCCESS / MISMATCH / EXPIRED
 For Redis: import `snowland_fastapihelper.captcha.redis_cache`, then
 `CaptchaService(cache=get_cache("redis"))` (requires `pip install redis`).
 
+### SEO (search engine indexing)
+
+The `seo` package abstracts "submit URLs to a search engine" behind
+`SeoProvider`, with HTTP delegated to `snowland_http.HttpClient` (backends:
+`stdlib` / `requests` / `httpx` / `aiohttp`, plus optional rate limiting).
+Built-in providers cover Google (Indexing API), Baidu (普通收录) and Sogou.
+Business code submits through `SeoService`, and `collect_urls_from_routers` can
+extract links from routers automatically.
+
+```python
+from snowland_fastapihelper.seo import (
+    BaiduConfig, BaiduSeoProvider,
+    GoogleConfig, GoogleSeoProvider,
+    SeoService, collect_urls_from_routers,
+)
+
+service = SeoService(providers={
+    "google": GoogleSeoProvider(GoogleConfig(access_token="your OAuth token")),
+    "baidu": BaiduSeoProvider(BaiduConfig("https://example.com", "your token")),
+})
+
+# Collect links from a single router or a list of routers (leave others out)
+urls = collect_urls_from_routers(
+    [content_router, product_router], base_url="https://example.com"
+)
+result = await service.submit(urls)   # broadcast to all providers
+print(result.success, result.submitted, result.failed)
+```
+
+To add another engine, implement `SeoProvider.submit_urls` and register it with
+`register_seo(name, factory)`. See the API reference under `docs/v0_3_0/`.
+
 ## Response convention
 
 Regardless of HTTP status, the business layer always returns **HTTP 200** and
@@ -185,6 +221,17 @@ python -m unittest discover -s tests
 ```
 
 ## Changelog
+
+### v0.3.0
+- Added the `seo` package: a pluggable search engine indexing / URL-submission
+  abstraction (`SeoProvider` / `HttpSeoProvider` / `SeoRegistry` / `SeoService`)
+  on top of `snowland_http.HttpClient` (multiple backends, optional rate limiting).
+- Built-in Google Indexing API, Baidu and Sogou providers; outcomes normalised to
+  `SeoResult` / `SeoBatchResult`.
+- Added `collect_urls_from_routers` (and the backward-compatible alias
+  `collect_urls_from_app`) to extract static GET links from a single router or a
+  list of routers, opting routers in to SEO by granularity.
+- `snowland-http>=0.3` added to core dependencies.
 
 ### v0.2.0
 - Added the `auth` package: identity abstraction `AbstractBaseUser`, user models
@@ -224,6 +271,15 @@ snowland_fastapihelper/
 │   ├── redis_cache.py     # Redis cache (optional dependency)
 │   ├── config.py          # expiry / retention settings
 │   └── service.py         # CaptchaService
+├── seo/                   # search engine indexing (snowland-http based)
+│   ├── base.py            # SeoProvider / HttpSeoProvider & result models
+│   ├── config.py          # Google / Baidu / Sogou configs
+│   ├── google.py          # Google Indexing API provider
+│   ├── baidu.py           # Baidu link submission provider
+│   ├── sogou.py           # Sogou link submission provider
+│   ├── discovery.py       # collect URLs from router(s)
+│   ├── registry.py        # SeoProvider registry
+│   └── service.py         # SeoService unified entry point
 └── database/
     ├── base.py            # ORM-agnostic CRUDProtocol
     ├── backends.py        # backend registry & get_crud

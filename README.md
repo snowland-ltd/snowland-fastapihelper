@@ -1,8 +1,8 @@
 # snowland-fastapihelper
 
-FastAPI 开发辅助库，提供开箱即用的**统一响应格式、分页依赖、业务异常与异常处理器、应用工厂**，以及基于 **SQLAlchemy 2.0** 的**通用模型基类 / 混入**与**异步 CRUD 助手**。
+FastAPI 开发辅助库，提供开箱即用的**统一响应格式、分页依赖、业务异常与异常处理器、应用工厂**，基于 **SQLAlchemy 2.0** 的**通用模型基类 / 混入**与**异步 CRUD 助手**，以及基于 **snowland-http** 的**搜索引擎收录（SEO）模块**。
 
-> 版本：v0.2.0
+> 版本：v0.3.0
 
 ## 特性
 
@@ -14,12 +14,13 @@ FastAPI 开发辅助库，提供开箱即用的**统一响应格式、分页依�
 - **通用 CRUD**：`CRUD` 异步助手，自动感知软删除，覆盖增删改查与分页列表。
 - **身份与用户（auth）**：参照 `django.contrib.auth` 的抽象基类 `AbstractBaseUser` / `AbstractUser` / `User` 与无账户身份 `VirtualUser`，并提供可替换用户模型 `get_user_model()` / `set_user_model()`。
 - **验证码（captcha）**：与 ORM 无关的验证码服务，内置内存缓存、可选 Redis 缓存；支持**过期时间**与**保留时间**双窗口，可区分「已过期」与「从未生成」。
+- **搜索引擎收录（seo）**：可插拔的 URL 提交抽象，内置 Google Indexing API / 百度普通收录 / 搜狗收录三家实现，基于 `snowland-http`（多后端、可选限流）；可从单个 `APIRouter` 或 router 列表自动提取待提交链接，按 router 粒度区分是否参与 SEO。
 
 ## 安装
 
 ```bash
 pip install snowland-fastapihelper
-# 核心功能（统一响应 / 异常 / 应用工厂）仅依赖 fastapi / starlette / astartool
+# 核心功能（统一响应 / 异常 / 应用工厂 / SEO）依赖 fastapi / starlette / astartool / snowland-http
 ```
 
 SQLAlchemy 为**可选依赖**，仅在使用 `database.sqlalchemy`（模型 / CRUD）时需要：
@@ -183,6 +184,36 @@ status = await service.verify(principal, code)    # SUCCESS / MISMATCH / EXPIRED
 使用 Redis 缓存：导入 `snowland_fastapihelper.captcha.redis_cache` 后
 `CaptchaService(cache=get_cache("redis"))`（需 `pip install redis`）。
 
+### 搜索引擎收录（seo）
+
+`seo` 包把「向搜索引擎提交链接」抽象为 `SeoProvider`，HTTP 由 `snowland-http`
+的 `HttpClient` 承担（支持 `stdlib` / `requests` / `httpx` / `aiohttp` 后端与可选限流）。
+内置 Google（Indexing API）、百度（普通收录）、搜狗三家实现；业务层通过
+`SeoService` 统一提交，并可用 `collect_urls_from_routers` 从 router 自动取链接。
+
+```python
+from snowland_fastapihelper.seo import (
+    BaiduConfig, BaiduSeoProvider,
+    GoogleConfig, GoogleSeoProvider,
+    SeoService, collect_urls_from_routers,
+)
+
+service = SeoService(providers={
+    "google": GoogleSeoProvider(GoogleConfig(access_token="你的 OAuth token")),
+    "baidu": BaiduSeoProvider(BaiduConfig("https://example.com", "你的 token")),
+})
+
+# 从单个 router 或 router 列表收集需要 SEO 的链接（其余 router 不传即排除）
+urls = collect_urls_from_routers(
+    [content_router, product_router], base_url="https://example.com"
+)
+result = await service.submit(urls)   # 广播到所有 provider
+print(result.success, result.submitted, result.failed)
+```
+
+自定义引擎只需实现 `SeoProvider.submit_urls`，再用 `register_seo(name, factory)`
+注册即可。详见 `docs/v0_3_0/` 中的 API 参考。
+
 ## 响应格式约定
 
 无论 HTTP 层状态码如何，业务层统一返回 **HTTP 200**，由响应体内的 `successful` 与 `code` 表达成败。`code` 取值来自 `astartool.common.ErrorCode`。
@@ -211,6 +242,15 @@ snowland_fastapihelper/
 │   ├── redis_cache.py     # Redis 缓存（可选依赖）
 │   ├── config.py          # 过期 / 保留时间配置
 │   └── service.py         # CaptchaService
+├── seo/                   # 搜索引擎收录（基于 snowland-http）
+│   ├── base.py            # SeoProvider / HttpSeoProvider 抽象与结果模型
+│   ├── config.py          # Google / Baidu / Sogou 配置
+│   ├── google.py          # Google Indexing API 实现
+│   ├── baidu.py           # 百度普通收录实现
+│   ├── sogou.py           # 搜狗收录实现
+│   ├── discovery.py       # 从 router / router 列表收集链接
+│   ├── registry.py        # SeoProvider 注册表
+│   └── service.py         # SeoService 统一入口
 └── database/
     ├── base.py            # ORM 无关的 CRUDProtocol
     ├── backends.py        # 后端注册表与 get_crud
@@ -220,6 +260,12 @@ snowland_fastapihelper/
 ```
 
 ## 更新日志
+
+### v0.3.0
+- 新增 `seo` 包：可插拔的搜索引擎收录/链接提交抽象（`SeoProvider` / `HttpSeoProvider` / `SeoRegistry` / `SeoService`），基于 `snowland-http` 的 `HttpClient`（多后端、可选限流）。
+- 内置 Google Indexing API、百度普通收录、搜狗收录三家实现，结果统一为 `SeoResult` / `SeoBatchResult`。
+- 新增 `collect_urls_from_routers`（及兼容别名 `collect_urls_from_app`）：从单个 router 或 router 列表提取可提交的静态 GET 链接，按 router 粒度区分是否参与 SEO。
+- `snowland-http>=0.3` 加入核心依赖。
 
 ### v0.2.0
 - 新增 `auth` 包：身份抽象 `AbstractBaseUser`、用户模型 `AbstractUser` / `User`、无账户身份 `VirtualUser`，以及可替换用户模型 `get_user_model()` / `set_user_model()`（参照 `django.contrib.auth`）。
