@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """Unit tests for the seo module (stdlib unittest)."""
 import asyncio
+import importlib.util
 import json
+import os
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -411,26 +414,37 @@ class TestSogouProvider(unittest.IsolatedAsyncioTestCase):
         self.assertIn("failed", result.message)
 
 
+HTTPX_AVAILABLE = importlib.util.find_spec("httpx") is not None
+
+
+@unittest.skipUnless(HTTPX_AVAILABLE, "httpx is an optional backend")
 class TestAsyncBackend(unittest.IsolatedAsyncioTestCase):
     async def test_httpx_backend_submits_via_async_path(self):
-        server = _RecordingServer()
-        provider = BaiduSeoProvider(
-            BaiduConfig(
-                site="https://example.com",
-                token="tk",
-                api_base=server.base_url,
-            ),
-            backend="httpx",
-        )
-        try:
-            self.assertEqual(provider.client.backend.scheme, "both")
-            result = await provider.submit_urls(["https://example.com/a"])
-            self.assertTrue(result.success)
-            self.assertEqual(result.submitted, 1)
-            self.assertEqual(len(server.requests), 1)
-        finally:
-            await provider.close()
-            server.stop()
+        # httpx honours system proxy settings via trust_env=True; ensure the
+        # local test server is bypassed even on hosts with a system proxy.
+        no_proxy = {
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }
+        with mock.patch.dict(os.environ, no_proxy):
+            server = _RecordingServer()
+            provider = BaiduSeoProvider(
+                BaiduConfig(
+                    site="https://example.com",
+                    token="tk",
+                    api_base=server.base_url,
+                ),
+                backend="httpx",
+            )
+            try:
+                self.assertEqual(provider.client.backend.scheme, "both")
+                result = await provider.submit_urls(["https://example.com/a"])
+                self.assertTrue(result.success)
+                self.assertEqual(result.submitted, 1)
+                self.assertEqual(len(server.requests), 1)
+            finally:
+                await provider.close()
+                server.stop()
 
 
 class TestCollectUrlsFromApp(unittest.IsolatedAsyncioTestCase):
