@@ -8,7 +8,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest now points to Ubuntu 26.04, which has no prebuilt Python 3.9
+    # in actions/setup-python; pin to 24.04 to keep the 3.9 matrix entry working.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
