@@ -1,8 +1,8 @@
-``````````````\# Core dependencies (without SQLAlchemy): needed for unified response / exceptions / app factory.
+# Core dependencies (without SQLAlchemy): needed for unified response / exceptions / app factory.
 fastapi>=0.100
 starlette>=0.27
 astartool
-
+snowland-http
 # SQLAlchemy is optional; install it when you need database models / CRUD:
 #   pip install -r requirements-sqlalchemy.txt
 # or use the extra: pip install "snowland-fastapihelper[sqlalchemy]"

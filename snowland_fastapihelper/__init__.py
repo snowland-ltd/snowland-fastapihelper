@@ -12,7 +12,7 @@ Provides the following out-of-the-box capabilities:
 
 See README.md for typical usage.
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from snowland_fastapihelper.response import (
     DEFAULT_PAGE_SIZE,
